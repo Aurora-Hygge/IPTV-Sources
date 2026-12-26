@@ -1,0 +1,79 @@
+
+name: Update IPTV Sources
+
+on:
+  # 每天 UTC 03:00 自动运行
+  schedule:
+    - cron: '0 3 * * *'
+
+  # 允许手动触发
+  workflow_dispatch:
+
+# 允许提交更新后的 M3U 文件
+permissions:
+  contents: write
+
+# 避免多个更新任务同时运行
+concurrency:
+  group: update-iptv
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Collect and Check IPTV
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+
+    steps:
+      # 1. 获取仓库代码
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      # 2. 安装 Python
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      # 3. 安装 FFmpeg
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+          ffprobe -version
+
+      # 4. 安装 Python 依赖
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # 5. 运行 IPTV 采集与检测
+      - name: Update IPTV playlist
+        run: |
+          python main.py
+
+      # 6. 检查生成文件
+      - name: Check output
+        run: |
+          test -s data/output/iptv_collection.m3u
+          echo "频道数量："
+          grep -c '^#EXTINF' data/output/iptv_collection.m3u
+
+      # 7. 提交更新结果
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add data/output/iptv_collection.m3u
+
+          if git diff --cached --quiet; then
+            echo "播放列表没有变化，无需提交"
+          else
+            git commit -m "自动更新 IPTV 直播源"
+            git push origin HEAD:main
+          fi
